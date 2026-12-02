@@ -162,14 +162,16 @@ or by setting the IXAPIKEY environment variable.
 		out := time.Time{}.Add(diff)
 
 		st := "Download status\n"
-		st += "     -> Elapsed time.....: %s\n"
-		st += "     -> Listed files.....: %s\n"
-		st += "     -> Duplicated Files.: %s\n"
-		st += "     -> Downloaded Files.: %s\n"
-		st += "     -> Bytes downloaded.: %s\n"
+		st += "     -> Elapsed time........: %s\n"
+		st += "     -> License utilization.: %d\n"
+		st += "     -> Listed files........: %s\n"
+		st += "     -> Duplicated Files....: %s\n"
+		st += "     -> Downloaded Files....: %s\n"
+		st += "     -> Bytes downloaded....: %s\n"
 
 		log.Infof(st,
 			out.Format("15:04:05"),
+			status.License,
 			tools.FormatIntComma(status.TotalFiles),
 			tools.FormatIntComma(status.Duplicated),
 			tools.FormatIntComma(status.Downloaded),

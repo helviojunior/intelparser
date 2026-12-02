@@ -1,54 +1,54 @@
 package downloaders
 
 import (
-
-    "errors"
-    "context"
-    "sync"
-    "time"
-    "path/filepath"
-    "strings"
-    "os"
-    "archive/zip"
-    "io"
-    "encoding/csv"
-    "encoding/json"
-    "fmt"
+	"archive/zip"
+	"context"
+	"encoding/csv"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strconv"
+	"strings"
+	"sync"
+	"time"
 
 	"bufio"
 
 	"github.com/gofrs/uuid"
 
-    tty "golang.org/x/term"
+	tty "golang.org/x/term"
 
-    "github.com/helviojunior/intelparser/internal/ascii"
-    "github.com/helviojunior/intelparser/internal/tools"
-    "github.com/helviojunior/intelparser/pkg/database"
-    "github.com/helviojunior/intelparser/pkg/ixapi"
-    "github.com/helviojunior/intelparser/pkg/log"
-    "gorm.io/gorm"
+	"github.com/helviojunior/intelparser/internal/ascii"
+	"github.com/helviojunior/intelparser/internal/tools"
+	"github.com/helviojunior/intelparser/pkg/database"
+	"github.com/helviojunior/intelparser/pkg/ixapi"
+	"github.com/helviojunior/intelparser/pkg/log"
+	"gorm.io/gorm"
 	//"gorm.io/gorm/clause"
 )
 
 const textSupportedSelectors = "Selector types supported:\n  * Email address\n  * Domain, including wildcards like *.example.com\n  * URL\n  * IPv4 and IPv6\n  * CIDRv4 and CIDRv6\n  * Phone Number\n  * Bitcoin address\n  * MAC address\n  * IPFS Hash\n  * UUID\n  * Simhash\n  * Credit card number\n  * IBAN\n"
+
 var csvExludedFields = []string{"near_text"}
 
 var byteSizes = []string{"B", "kB"}
 
 type IntelXDownloader struct {
-	Term string
-	ZipFile string
-	Threads int
+	Term     string
+	ZipFile  string
+	Threads  int
 	ProxyURL string // Proxy to use+
-	Limit int 
+	Limit    int
 
-	apiKey string
-	ctx    context.Context
-	dbName string
-	conn          *gorm.DB
-	mutex         sync.Mutex
+	apiKey     string
+	ctx        context.Context
+	dbName     string
+	conn       *gorm.DB
+	mutex      sync.Mutex
 	tempFolder string
 
 	status *IntelXDownloaderStatus
@@ -63,49 +63,50 @@ type IntelXDownloaderStatus struct {
 	TotalBytes int64
 	StateBytes int64
 	ResultCode int
-	Spin string
-	Step string
-	Running bool
-    IsTerminal bool
+	Spin       string
+	Step       string
+	Running    bool
+	IsTerminal bool
+	License    int
 }
 
-func (st *IntelXDownloaderStatus) Print() { 
+func (st *IntelXDownloaderStatus) Print() {
 	if st.IsTerminal {
 		st.Spin = ascii.GetNextSpinner(st.Spin)
 
-		fmt.Fprintf(os.Stderr, "%s\n %s %s, reg.: %d, downloaded: %d, dup.: %d, bytes: %s               \r\033[A", 
-	    	"                                                                        ",
-	    	ascii.ColoredSpin(st.Spin), 
-	    	st.Step, 
-	    	st.TotalFiles, 
-	    	st.Downloaded, 
-	    	st.Duplicated, 
-	    	tools.HumanateBytes(uint64(st.TotalBytes + st.StateBytes), 1000, byteSizes),
-	    )
-	 }else{
-        log.Info("STATUS", 
-            "step", st.Step, "total", st.TotalFiles, "downloaded", st.Downloaded, 
-            "duplicated", st.Duplicated, "bytes", tools.HumanateBytes(uint64(st.TotalBytes + st.StateBytes), 1000, byteSizes))
-    }
-} 
+		fmt.Fprintf(os.Stderr, "%s\n %s %s, reg.: %d, downloaded: %d, dup.: %d, bytes: %s               \r\033[A",
+			"                                                                        ",
+			ascii.ColoredSpin(st.Spin),
+			st.Step,
+			st.TotalFiles,
+			st.Downloaded,
+			st.Duplicated,
+			tools.HumanateBytes(uint64(st.TotalBytes+st.StateBytes), 1000, byteSizes),
+		)
+	} else {
+		log.Info("STATUS",
+			"step", st.Step, "total", st.TotalFiles, "downloaded", st.Downloaded,
+			"duplicated", st.Duplicated, "bytes", tools.HumanateBytes(uint64(st.TotalBytes+st.StateBytes), 1000, byteSizes))
+	}
+}
 
-func (st *IntelXDownloaderStatus) Clear() { 
-	//fmt.Fprintf(os.Stderr, "\r%s\r", 
-    //        "                                                                                ",
-    //    )
-    ascii.ClearLine()
-    ascii.ShowCursor()
+func (st *IntelXDownloaderStatus) Clear() {
+	//fmt.Fprintf(os.Stderr, "\r%s\r",
+	//        "                                                                                ",
+	//    )
+	ascii.ClearLine()
+	ascii.ShowCursor()
 }
 
 func NewIntelXDownloader(term string, apiKey string, outZipFile string) (*IntelXDownloader, error) {
-    tempFolder, err := tools.CreateDir(tools.TempFileName("", "intelparser_", ""))
-    if err != nil {
-        return nil, err
-    }
+	tempFolder, err := tools.CreateDir(tools.TempFileName("", "intelparser_", ""))
+	if err != nil {
+		return nil, err
+	}
 
-    dbName := filepath.Join(tempFolder, "info.sqlite3")
-    log.Debug("Creating info database", "path", dbName)
-	c, err := database.Connection("sqlite:///"+ dbName, false, false)
+	dbName := filepath.Join(tempFolder, "info.sqlite3")
+	log.Debug("Creating info database", "path", dbName)
+	c, err := database.Connection("sqlite:///"+dbName, false, false)
 	if err != nil {
 		return nil, err
 	}
@@ -122,31 +123,32 @@ func NewIntelXDownloader(term string, apiKey string, outZipFile string) (*IntelX
 	}
 
 	return &IntelXDownloader{
-		Term:     	term,
+		Term:       term,
 		ZipFile:    outZipFile,
 		Threads:    3,
 		Limit:      1000,
-		apiKey: 	apiKey,
-		dbName: 	dbName,
-		conn: 		c,
+		apiKey:     apiKey,
+		dbName:     dbName,
+		conn:       c,
 		tempFolder: tempFolder,
-		ctx: 		context.Background(),
+		ctx:        context.Background(),
 		mutex:      sync.Mutex{},
 		results:    make(chan ixapi.SearchResult),
-		status:     &IntelXDownloaderStatus{
+		status: &IntelXDownloaderStatus{
 			TotalFiles: 0,
 			Downloaded: 0,
 			TotalBytes: 0,
 			StateBytes: 0,
-			Spin: "",
-			Step: "",
-			Running: true,
-            IsTerminal: tty.IsTerminal(int(os.Stdin.Fd())),
+			Spin:       "",
+			Step:       "",
+			Running:    true,
+			License:    0,
+			IsTerminal: tty.IsTerminal(int(os.Stdin.Fd())),
 		},
 	}, nil
 }
 
-func (dwn *IntelXDownloader) Run() *IntelXDownloaderStatus { 
+func (dwn *IntelXDownloader) Run() *IntelXDownloaderStatus {
 
 	defer dwn.Close()
 	defer dwn.ClearScreen()
@@ -155,18 +157,18 @@ func (dwn *IntelXDownloader) Run() *IntelXDownloaderStatus {
 	go func() {
 		for dwn.status.Running {
 			select {
-				case <-dwn.ctx.Done():
-					return
-				default:
-		        	dwn.status.Print()
-		        	if dwn.status.IsTerminal {
-                        time.Sleep(time.Duration(time.Second / 4))
-                    }else{
-                        time.Sleep(time.Duration(time.Second * 10))
-                    }
-		    }
-        }
-    }()
+			case <-dwn.ctx.Done():
+				return
+			default:
+				dwn.status.Print()
+				if dwn.status.IsTerminal {
+					time.Sleep(time.Duration(time.Second / 4))
+				} else {
+					time.Sleep(time.Duration(time.Second * 10))
+				}
+			}
+		}
+	}()
 
 	r := true
 	for r {
@@ -175,77 +177,77 @@ func (dwn *IntelXDownloader) Run() *IntelXDownloaderStatus {
 			return dwn.status
 		}
 
-		if c == 0 || c <= int(float64(dwn.Limit) * 0.95){
+		if c == 0 || c <= int(float64(dwn.Limit)*0.95) {
 			r = false
 		}
 	}
 
 	if dwn.status.TotalFiles == 0 {
 		log.Warn("No result found")
-	}else{
+	} else {
 
 		dwn.status.Clear()
 		log.Info("Writting Info.csv")
-	    dwn.status.Step = "Info.csv"
-	    err := dwn.WriteInfoCsv()
-	    if err != nil {
-	        log.Error("Error writting Info.csv", "err", err)
-	        return dwn.status
-	    }
+		dwn.status.Step = "Info.csv"
+		err := dwn.WriteInfoCsv()
+		if err != nil {
+			log.Error("Error writting Info.csv", "err", err)
+			return dwn.status
+		}
 
-	    log.Info("Writting " + tools.IntelXSearchResultsFile)
-	    dwn.status.Step = tools.IntelXSearchResultsFile
-	    if err := dwn.WriteInfoJson(); err != nil {
-	        log.Error("Error writting " + tools.IntelXSearchResultsFile, "err", err)
-	        return dwn.status
-	    }
+		log.Info("Writting " + tools.IntelXSearchResultsFile)
+		dwn.status.Step = tools.IntelXSearchResultsFile
+		if err := dwn.WriteInfoJson(); err != nil {
+			log.Error("Error writting "+tools.IntelXSearchResultsFile, "err", err)
+			return dwn.status
+		}
 
-	    //Compress   
-	    dwn.status.Clear()
-	    log.Info("Compressing files")
-	    dwn.status.Step = "Compressing"
-	    log.Debug("Destination", "zip", dwn.ZipFile)
+		//Compress
+		dwn.status.Clear()
+		log.Info("Compressing files")
+		dwn.status.Step = "Compressing"
+		log.Debug("Destination", "zip", dwn.ZipFile)
 
-	    entries, err := os.ReadDir(dwn.tempFolder)
-	    if err != nil {
-	        log.Error("Error getting file list from temp folder", "err", err)
-	        return dwn.status
-	    }
-	 
-	 	archive, err := os.Create(dwn.ZipFile)
-	    if err != nil {
-	        log.Error("Error creating zip file", "err", err)
-	        return dwn.status
-	    }
-	    defer archive.Close()
-	    zipWriter := zip.NewWriter(archive)
+		entries, err := os.ReadDir(dwn.tempFolder)
+		if err != nil {
+			log.Error("Error getting file list from temp folder", "err", err)
+			return dwn.status
+		}
 
-	    for _, e := range entries {
-	    	log.Debug("Compressing", "file", e.Name())
-	        f1, err := os.Open(filepath.Join(dwn.tempFolder, e.Name()))
-		    if err != nil {
-		        log.Error("Error openning file", "file", e.Name(), "err", err)
-		    }else{
-			    defer f1.Close()
+		archive, err := os.Create(dwn.ZipFile)
+		if err != nil {
+			log.Error("Error creating zip file", "err", err)
+			return dwn.status
+		}
+		defer archive.Close()
+		zipWriter := zip.NewWriter(archive)
 
-			    w1, err := zipWriter.Create(e.Name())
-			    if err != nil {
-			        log.Error("Error creatting file at Zip container", "file", e.Name(), "err", err)
-			    }else{
-				    if _, err := io.Copy(w1, f1); err != nil {
-				        log.Error("Error copping file data to Zip container", "file", e.Name(), "err", err)
-				    }
+		for _, e := range entries {
+			log.Debug("Compressing", "file", e.Name())
+			f1, err := os.Open(filepath.Join(dwn.tempFolder, e.Name()))
+			if err != nil {
+				log.Error("Error openning file", "file", e.Name(), "err", err)
+			} else {
+				defer f1.Close()
+
+				w1, err := zipWriter.Create(e.Name())
+				if err != nil {
+					log.Error("Error creatting file at Zip container", "file", e.Name(), "err", err)
+				} else {
+					if _, err := io.Copy(w1, f1); err != nil {
+						log.Error("Error copping file data to Zip container", "file", e.Name(), "err", err)
+					}
 				}
 			}
 
-	    }
-	    zipWriter.Close()
+		}
+		zipWriter.Close()
 
-	    log.Info("Leaks saved", "files", dwn.status.TotalFiles, "zip", dwn.ZipFile)
+		log.Info("Leaks saved", "files", dwn.status.TotalFiles, "zip", dwn.ZipFile)
 	}
 
-    tools.RemoveFolder(dwn.tempFolder)
-	
+	tools.RemoveFolder(dwn.tempFolder)
+
 	return dwn.status
 }
 
@@ -255,17 +257,17 @@ func (dwn *IntelXDownloader) WriteInfoCsv() error {
 		return err
 	}
 
-	c, err := database.Connection("sqlite:///"+ dwn.dbName, false, false)
+	c, err := database.Connection("sqlite:///"+dwn.dbName, false, false)
 	if err != nil {
 		log.Error("Error reconnecting to database", "err", err)
 		return err
 	}
 
 	rows, err := c.Model(&ixapi.SearchResult{}).Rows()
-    defer rows.Close()
-    if err != nil {
-        return err
-    }
+	defer rows.Close()
+	if err != nil {
+		return err
+	}
 
 	writer := csv.NewWriter(file)
 	defer writer.Flush()
@@ -301,10 +303,10 @@ func (dwn *IntelXDownloader) WriteInfoCsv() error {
 
 	//Write content
 	var item ixapi.SearchResult
-    for rows.Next() {
-        c.ScanRows(rows, &item)
+	for rows.Next() {
+		c.ScanRows(rows, &item)
 
-        // get values from the item
+		// get values from the item
 		val := reflect.ValueOf(*item.GetCsv())
 		numField := val.NumField()
 
@@ -326,10 +328,10 @@ func (dwn *IntelXDownloader) WriteInfoCsv() error {
 		if err := writer.Write(values); err != nil {
 			return err
 		}
-    }
+	}
 
-    return nil
-	
+	return nil
+
 }
 
 // WriteInfoJson dumps every search result record (as returned by the IntelX
@@ -337,7 +339,7 @@ func (dwn *IntelXDownloader) WriteInfoCsv() error {
 // the package. Unlike Info.csv it keeps the full record, and it is later scanned
 // for content by the parser together with the downloaded data files.
 func (dwn *IntelXDownloader) WriteInfoJson() error {
-	c, err := database.Connection("sqlite:///"+ dwn.dbName, false, false)
+	c, err := database.Connection("sqlite:///"+dwn.dbName, false, false)
 	if err != nil {
 		log.Error("Error reconnecting to database", "err", err)
 		return err
@@ -369,99 +371,101 @@ func (dwn *IntelXDownloader) ClearScreen() {
 func (dwn *IntelXDownloader) DownloadResult(api *ixapi.IntelligenceXAPI, searchID uuid.UUID, Limit int) error {
 	logger := log.With("searchID", searchID.String())
 
-	tmpDwn, err := tools.CreateDirFromFilename(dwn.tempFolder, "tmp_zip1_" + searchID.String())
+	tmpDwn, err := tools.CreateDirFromFilename(dwn.tempFolder, "tmp_zip1_"+searchID.String())
 	if err != nil {
-        logger.Debug("Error creating temp folder to download zip file", "err", err)
-        return err
-    }
+		logger.Debug("Error creating temp folder to download zip file", "err", err)
+		return err
+	}
 
-	fileName := filepath.Join(tmpDwn, tools.SafeFileNameWithRnd(searchID.String()) + ".zip")
+	fileName := filepath.Join(tmpDwn, tools.SafeFileNameWithRnd(searchID.String())+".zip")
 
+	dwn.status.License += 1
+	log.Info("LICENSE", "utilization", dwn.status.License)
 	err = api.DownloadZip(dwn.ctx, searchID, Limit, fileName)
 	if err != nil {
 		logger.Debug("Error downloading data", "err", err)
-		return err 
+		return err
 	}
 
 	logger.Debug("Checking downloaded file")
 	var mime string
-    if mime, err = tools.GetMimeType(fileName); err != nil {
-        logger.Debug("Error getting mime type", "err", err)
-        return err
-    }
+	if mime, err = tools.GetMimeType(fileName); err != nil {
+		logger.Debug("Error getting mime type", "err", err)
+		return err
+	}
 
-    logger.Debug("Mime type", "mime", mime)
-    if mime != "application/zip" {
-        return errors.New("invalid file type")
-    }
+	logger.Debug("Mime type", "mime", mime)
+	if mime != "application/zip" {
+		return errors.New("invalid file type")
+	}
 
-    var dst string
-    if dst, err = tools.CreateDirFromFilename(dwn.tempFolder, fileName); err != nil {
-        logger.Debug("Error creating temp folder to extract zip file", "err", err)
-        return err
-    }
+	var dst string
+	if dst, err = tools.CreateDirFromFilename(dwn.tempFolder, fileName); err != nil {
+		logger.Debug("Error creating temp folder to extract zip file", "err", err)
+		return err
+	}
 
-    if err = tools.Unzip(fileName, dst); err != nil {
-        logger.Debug("Error extracting zip file", "temp_folder", dst, "err", err)
-        return err
-    }
-    tools.RemoveFolder(tmpDwn)
+	if err = tools.Unzip(fileName, dst); err != nil {
+		logger.Debug("Error extracting zip file", "temp_folder", dst, "err", err)
+		return err
+	}
+	tools.RemoveFolder(tmpDwn)
 
-    entries, err := os.ReadDir(dst)
-    if err != nil {
-        return err
-    }
+	entries, err := os.ReadDir(dst)
+	if err != nil {
+		return err
+	}
 
-    info := filepath.Join(dwn.tempFolder, "Info.csv")
-    if tools.FileExists(info) {
-        dwn.ParseInfo(info)
-    }
+	info := filepath.Join(dwn.tempFolder, "Info.csv")
+	if tools.FileExists(info) {
+		dwn.ParseInfo(info)
+	}
 
-    for _, e := range entries {
-    	logger.Debug("Checking", "file", e.Name())
-        dstFileName := filepath.Join(dwn.tempFolder, e.Name())
+	for _, e := range entries {
+		logger.Debug("Checking", "file", e.Name())
+		dstFileName := filepath.Join(dwn.tempFolder, e.Name())
 
-        if e.Name() != "Info.csv" {
-        	id := strings.Replace(e.Name(), filepath.Ext(e.Name()), "", 1)
-        	dwn.conn.Raw("UPDATE intex_result_item SET filename = ?, downloaded = true WHERE system_id = ?", e.Name(), id)
-        	dwn.status.Downloaded++
-        }else{
-        	dstFileName = filepath.Join(dwn.tempFolder, "info_orig_" + tools.SafeFileNameWithRnd(searchID.String()) + ".csv")
-        }
+		if e.Name() != "Info.csv" {
+			id := strings.Replace(e.Name(), filepath.Ext(e.Name()), "", 1)
+			dwn.conn.Raw("UPDATE intex_result_item SET filename = ?, downloaded = true WHERE system_id = ?", e.Name(), id)
+			dwn.status.Downloaded++
+		} else {
+			dstFileName = filepath.Join(dwn.tempFolder, "info_orig_"+tools.SafeFileNameWithRnd(searchID.String())+".csv")
+		}
 
-	    if err = os.Rename(filepath.Join(dst, e.Name()), dstFileName); err != nil {
-	        return err
-	    }
-    }
+		if err = os.Rename(filepath.Join(dst, e.Name()), dstFileName); err != nil {
+			return err
+		}
+	}
 
-    tools.RemoveFolder(dst)
+	tools.RemoveFolder(dst)
 
 	return nil
 }
 
 func (dwn *IntelXDownloader) ParseInfo(file_path string) error {
 	f, err := os.Open(file_path)
-    if err != nil {
-        return err
-    }
-    defer f.Close()
+	if err != nil {
+		return err
+	}
+	defer f.Close()
 
-    br := bufio.NewReader(f)
-    r, _, err := br.ReadRune()
-    if err != nil {
-        return err
-    }
-    if r != '\uFEFF' {
-        br.UnreadRune() // Not a BOM -- put the rune back
-    }
+	br := bufio.NewReader(f)
+	r, _, err := br.ReadRune()
+	if err != nil {
+		return err
+	}
+	if r != '\uFEFF' {
+		br.UnreadRune() // Not a BOM -- put the rune back
+	}
 
-    csvReader := csv.NewReader(br)
-    records, err := csvReader.ReadAll()
-    if err != nil {
-        return err
-    }
+	csvReader := csv.NewReader(br)
+	records, err := csvReader.ReadAll()
+	if err != nil {
+		return err
+	}
 
-    Name := -1
+	Name := -1
 	Date := -1
 	Bucket := -1
 	Media := -1
@@ -472,24 +476,24 @@ func (dwn *IntelXDownloader) ParseInfo(file_path string) error {
 
 	for idx, c := range records[0] {
 		switch strings.ToLower(c) {
-		    case "name":
-		        Name = idx
-		    case "date":
-		        Date = idx
-		    case "bucket":
-		        Bucket = idx
-		    case "media":
-		        Media = idx
-		    case "content":
-		        Content = idx
-		    case "type":
-		        Type = idx
-		    case "size":
-		        Size = idx
-		    case "system id":
-		        SystemID = idx
-		    
-	    }
+		case "name":
+			Name = idx
+		case "date":
+			Date = idx
+		case "bucket":
+			Bucket = idx
+		case "media":
+			Media = idx
+		case "content":
+			Content = idx
+		case "type":
+			Type = idx
+		case "size":
+			Size = idx
+		case "system id":
+			SystemID = idx
+
+		}
 	}
 
 	for idx, rec := range records {
@@ -508,22 +512,22 @@ func (dwn *IntelXDownloader) ParseInfo(file_path string) error {
 			}
 
 			res := &ixapi.SearchResult{
-                            MediaH:  	GetOrDefault(rec, Media, ""),
-                            TypeH: 		GetOrDefault(rec, Type, ""),
-                            BucketH:    GetOrDefault(rec, Bucket, ""),
-                        }
+				MediaH:  GetOrDefault(rec, Media, ""),
+				TypeH:   GetOrDefault(rec, Type, ""),
+				BucketH: GetOrDefault(rec, Bucket, ""),
+			}
 
-            res.SystemID = strings.ToLower(GetOrDefault(rec, SystemID, ""))
-            res.Name = GetOrDefault(rec, Name, "")
-            res.Bucket = GetOrDefault(rec, Bucket, "")
-            res.MediaH = GetOrDefault(rec, Content, "")
-            res.Size = int64(s)
-            res.Date = dt
-            dwn.WriteDb(res, false)
+			res.SystemID = strings.ToLower(GetOrDefault(rec, SystemID, ""))
+			res.Name = GetOrDefault(rec, Name, "")
+			res.Bucket = GetOrDefault(rec, Bucket, "")
+			res.MediaH = GetOrDefault(rec, Content, "")
+			res.Size = int64(s)
+			res.Date = dt
+			dwn.WriteDb(res, false)
 		}
 	}
 
-    return nil
+	return nil
 }
 
 func GetOrDefault(data []string, index int, def string) string {
@@ -554,35 +558,35 @@ func (dwn *IntelXDownloader) SearchNext() (int, error) {
 
 	qty = 0
 	response := dwn.conn.Raw("SELECT count(id) as qty, min(date) as min_date from intex_result_item")
-    if response != nil {
-    	log.Debug("Response...")
-    	
-        var mDate time.Time
-        var tDate string
-        err := response.Row().Scan(&qty, &tDate)
-        if err == nil {
-        	tDate = tDate[0:10]
-        	mDate, err = time.Parse("2006-01-02", tDate)
-        	if err == nil {
-        		DateTo = mDate.AddDate(0, 0, 1)
-        	}
-        }else if dwn.status.TotalFiles > 0{
-        	log.Debug("Error", "err", err)
-        	return 0, err
-        }
-    }
+	if response != nil {
+		log.Debug("Response...")
 
-    log.Info("Quering IntelX Api (" + strconv.Itoa(qty) + " -> " + strconv.Itoa(qty + dwn.Limit) + ")")
-    dwn.status.Step = "Searching"
+		var mDate time.Time
+		var tDate string
+		err := response.Row().Scan(&qty, &tDate)
+		if err == nil {
+			tDate = tDate[0:10]
+			mDate, err = time.Parse("2006-01-02", tDate)
+			if err == nil {
+				DateTo = mDate.AddDate(0, 0, 1)
+			}
+		} else if dwn.status.TotalFiles > 0 {
+			log.Debug("Error", "err", err)
+			return 0, err
+		}
+	}
 
-    logger.Debug("Search time", "DateFrom", DateFrom, "DateTo", DateTo)
+	log.Info("Quering IntelX Api (" + strconv.Itoa(qty) + " -> " + strconv.Itoa(qty+dwn.Limit) + ")")
+	dwn.status.Step = "Searching"
+
+	logger.Debug("Search time", "DateFrom", DateFrom, "DateTo", DateTo)
 	searchID, results, selectorInvalid, err := api.SearchWithDates(dwn.ctx, dwn.Term, DateFrom, DateTo, ixapi.SortDateDesc, dwn.Limit, ixapi.DefaultWaitSortTime, ixapi.DefaultTimeoutGetResults)
 
 	if err != nil && selectorInvalid {
 		logger.Error("Invalid input selector. Please specify a strong selector")
 		log.Warn(textSupportedSelectors)
 		return 0, err
-	}else if err != nil {
+	} else if err != nil {
 		logger.Error("Error querying results", "err", err)
 		return 0, err
 	} else if len(results) == 0 && selectorInvalid {
@@ -597,8 +601,8 @@ func (dwn *IntelXDownloader) SearchNext() (int, error) {
 		logger.Debug("Results", "qty", len(results))
 
 		dwn.results = make(chan ixapi.SearchResult)
-	    go func() {
-	    	defer close(dwn.results)
+		go func() {
+			defer close(dwn.results)
 			for _, record := range results {
 				dwn.results <- record
 			}
@@ -607,10 +611,10 @@ func (dwn *IntelXDownloader) SearchNext() (int, error) {
 		// will spawn Parser.Theads number of "workers" as goroutines
 		for w := 0; w < dwn.Threads; w++ {
 			wg.Add(1)
-		    go func() {
-		        defer wg.Done()
-		        
-		        for dwn.status.Running {
+			go func() {
+				defer wg.Done()
+
+				for dwn.status.Running {
 					select {
 					case <-dwn.ctx.Done():
 						return
@@ -618,32 +622,32 @@ func (dwn *IntelXDownloader) SearchNext() (int, error) {
 						if !ok || !dwn.status.Running {
 							return
 						}
-						
+
 						logger.Debug("Reg", "did", record.SystemID)
 
 						i, _ := dwn.WriteDb(&record, true)
 
 						if i {
 							inserted++
-						}else{
+						} else {
 							dwn.status.Duplicated++
 						}
 					}
 				}
 
-		    }()
+			}()
 		}
 
-	    wg.Wait()
+		wg.Wait()
 
-	    log.Info("Downloading files")
-	    dwn.status.Step = "Downloading"
+		log.Info("Downloading files")
+		dwn.status.Step = "Downloading"
 
-	    downloading := true
-	    var dwn_error error
-	    wg.Add(1)
+		downloading := true
+		var dwn_error error
+		wg.Add(1)
 		go func() {
-	    	defer wg.Done()
+			defer wg.Done()
 			err := dwn.DownloadResult(&api, *searchID, dwn.Limit)
 			if err != nil {
 				log.Error("Error downloading files", "err", err)
@@ -656,20 +660,20 @@ func (dwn *IntelXDownloader) SearchNext() (int, error) {
 
 		wg.Add(1)
 		go func() {
-	    	defer wg.Done()
+			defer wg.Done()
 			for downloading {
 				if api.WriteCounter.Total > 0 {
 					dwn.status.StateBytes = int64(api.WriteCounter.Total)
 				}
-				time.Sleep(time.Duration(time.Second/4))
+				time.Sleep(time.Duration(time.Second / 4))
 			}
 		}()
 
-	    wg.Wait()
+		wg.Wait()
 
-	    if dwn_error != nil {
-	    	return 0, dwn_error
-	    }
+		if dwn_error != nil {
+			return 0, dwn_error
+		}
 
 		if api.WriteCounter.Total > 0 {
 			dwn.status.StateBytes = 0
@@ -677,7 +681,7 @@ func (dwn *IntelXDownloader) SearchNext() (int, error) {
 		}
 	}
 
-    return inserted, nil
+	return inserted, nil
 }
 
 // Write results to the database
@@ -691,18 +695,18 @@ func (dwn *IntelXDownloader) WriteDb(result *ixapi.SearchResult, update bool) (b
 
 	cnt := -1
 	response := dwn.conn.Raw("SELECT count(id) as qty from intex_result_item WHERE system_id = ?", result.SystemID)
-    if response != nil {
-        _ = response.Row().Scan(&cnt)
-    }
+	if response != nil {
+		_ = response.Row().Scan(&cnt)
+	}
 
-    if !update && cnt > 0 {
-    	return cnt == 0, nil
-    }
+	if !update && cnt > 0 {
+		return cnt == 0, nil
+	}
 
-    /*
-	if _, ok := dwn.conn.Statement.Clauses["ON CONFLICT"]; !ok {
-		dwn.conn = dwn.conn.Clauses(clause.OnConflict{UpdateAll: true})
-	}*/
+	/*
+		if _, ok := dwn.conn.Statement.Clauses["ON CONFLICT"]; !ok {
+			dwn.conn = dwn.conn.Clauses(clause.OnConflict{UpdateAll: true})
+		}*/
 
 	return cnt == 0, dwn.conn.CreateInBatches(result, 50).Error
 }
