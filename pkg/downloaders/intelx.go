@@ -67,7 +67,8 @@ type IntelXDownloaderStatus struct {
 	Step       string
 	Running    bool
 	IsTerminal bool
-	License    int
+	LicSearch  int
+	LicExport  int
 }
 
 func (st *IntelXDownloaderStatus) Print() {
@@ -142,7 +143,8 @@ func NewIntelXDownloader(term string, apiKey string, outZipFile string) (*IntelX
 			Spin:       "",
 			Step:       "",
 			Running:    true,
-			License:    0,
+			LicSearch:  0,
+			LicExport:  0,
 			IsTerminal: tty.IsTerminal(int(os.Stdin.Fd())),
 		},
 	}, nil
@@ -379,8 +381,8 @@ func (dwn *IntelXDownloader) DownloadResult(api *ixapi.IntelligenceXAPI, searchI
 
 	fileName := filepath.Join(tmpDwn, tools.SafeFileNameWithRnd(searchID.String())+".zip")
 
-	dwn.status.License += 1
-	log.Info("LICENSE", "utilization", dwn.status.License)
+	dwn.status.LicExport += 1
+	log.Info("LICENSE", "export", dwn.status.LicExport)
 	err = api.DownloadZip(dwn.ctx, searchID, Limit, fileName)
 	if err != nil {
 		logger.Debug("Error downloading data", "err", err)
@@ -579,6 +581,8 @@ func (dwn *IntelXDownloader) SearchNext() (int, error) {
 	log.Info("Quering IntelX Api (" + strconv.Itoa(qty) + " -> " + strconv.Itoa(qty+dwn.Limit) + ")")
 	dwn.status.Step = "Searching"
 
+	dwn.status.LicSearch += 1
+	log.Info("LICENSE", "search", dwn.status.LicSearch)
 	logger.Debug("Search time", "DateFrom", DateFrom, "DateTo", DateTo)
 	searchID, results, selectorInvalid, err := api.SearchWithDates(dwn.ctx, dwn.Term, DateFrom, DateTo, ixapi.SortDateDesc, dwn.Limit, ixapi.DefaultWaitSortTime, ixapi.DefaultTimeoutGetResults)
 
