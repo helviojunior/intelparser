@@ -75,7 +75,7 @@ func (st *IntelXDownloaderStatus) Print() {
 	if st.IsTerminal {
 		st.Spin = ascii.GetNextSpinner(st.Spin)
 
-		fmt.Fprintf(os.Stderr, "%s\n %s %s, reg.: %d, downloaded: %d, dup.: %d, bytes: %s               \r\033[A",
+		fmt.Fprintf(os.Stderr, "%s\n %s %s, reg.: %d, downloaded: %d, dup.: %d, bytes: %s, lic.search: %d, lic.export: %d               \r\033[A",
 			"                                                                        ",
 			ascii.ColoredSpin(st.Spin),
 			st.Step,
@@ -83,11 +83,14 @@ func (st *IntelXDownloaderStatus) Print() {
 			st.Downloaded,
 			st.Duplicated,
 			tools.HumanateBytes(uint64(st.TotalBytes+st.StateBytes), 1000, byteSizes),
+			st.LicSearch,
+			st.LicExport,
 		)
 	} else {
 		log.Info("STATUS",
 			"step", st.Step, "total", st.TotalFiles, "downloaded", st.Downloaded,
-			"duplicated", st.Duplicated, "bytes", tools.HumanateBytes(uint64(st.TotalBytes+st.StateBytes), 1000, byteSizes))
+			"duplicated", st.Duplicated, "bytes", tools.HumanateBytes(uint64(st.TotalBytes+st.StateBytes), 1000, byteSizes),
+			"lic.search", st.LicSearch, "lic.export", st.LicExport)
 	}
 }
 
