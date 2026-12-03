@@ -54,6 +54,16 @@ var elkMetricsInterval = 15 * time.Second
 // finishes a merge, which is a human-scale wait, not a millisecond one.
 var elkPauseInterval = 30 * time.Second
 
+// elkPauseMaxDuration is how long the writers may stay parked on a cluster that
+// keeps refusing writes before the run is given up as hung. A pause is meant to
+// ride out a transient block (a flood-stage watermark, a shard relocating); once
+// it lasts this long the cluster is not coming back on its own and holding every
+// document in memory while re-probing forever only makes things worse, so the
+// run aborts with a non-zero exit code instead of stalling indefinitely.
+// Override with ELK_PAUSE_MAX (in seconds); set it to 0 to disable the gate and
+// wait forever.
+var elkPauseMaxDuration = 15 * time.Minute
+
 // elkReplicas is the replica count new indices are CREATED with (ELK_REPLICAS).
 // Default 0: a replica shard is never allocated on the same node as its
 // primary, so on a single-node cluster it would sit UNASSIGNED forever and pin
@@ -511,6 +521,13 @@ func NewElasticWriter(uri string, debug bool) (*ElasticWriter, error) {
 		if i1, err := strconv.ParseInt(v1, 10, 32); err == nil && i1 >= 1 {
 			logger.Infof("Setting ELK pause retry interval to %ds using env.ELK_PAUSE_INTERVAL", i1)
 			elkPauseInterval = time.Duration(i1) * time.Second
+		}
+	}
+
+	if v1, ok := os.LookupEnv("ELK_PAUSE_MAX"); ok {
+		if i1, err := strconv.ParseInt(v1, 10, 32); err == nil && i1 >= 0 {
+			logger.Infof("Setting ELK max pause duration to %ds using env.ELK_PAUSE_MAX", i1)
+			elkPauseMaxDuration = time.Duration(i1) * time.Second
 		}
 	}
 
@@ -1900,6 +1917,20 @@ func (ew *ElasticWriter) postBulk(index string, action string, lines []bulkLine)
 
 		// Owner: wait out the interval, then re-probe with the held documents.
 		time.Sleep(elkPauseInterval)
+
+		// Give up once the pause has outlasted the maximum: a cluster that has
+		// refused writes this long is not going to recover on its own, and
+		// holding every document in memory while re-probing forever is worse
+		// than stopping. Abort the whole run with a dedicated exit code so the
+		// condition is distinguishable from a normal failure.
+		if elkPauseMaxDuration > 0 {
+			if paused := ew.gate.pausedFor(); paused >= elkPauseMaxDuration {
+				logger.Errorf("Elastic still refusing writes after %s (%s); giving up, aborting run",
+					paused.Round(time.Second), reason)
+				os.Exit(6)
+			}
+		}
+
 		if time.Since(logPaused) >= time.Minute {
 			logger.Warnf("Elastic still refusing writes after %s (%s); %d document(s) held, retrying",
 				ew.gate.pausedFor().Round(time.Second), reason, len(pending))
