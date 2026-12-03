@@ -58,6 +58,10 @@ type Writer struct {
 	ELasticDebug bool // promotes ElasticSearch writer operational logs from Debug to Info
 	Stdout       bool
 	None         bool
+
+	// ReportSummaryJson, when set, is the path of a JSON file to which the
+	// end-of-run statistics tables are written for downstream tooling.
+	ReportSummaryJson string
 }
 
 // Scan is scanning related options

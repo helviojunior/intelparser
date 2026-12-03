@@ -252,6 +252,14 @@ Parse IntelX downloaded files (ZIP or folder).
 			tools.FormatIntComma(status.Email),
 		)
 
+		if opts.Writer.ReportSummaryJson != "" {
+			if p, err := writeReportSummary(opts.Writer.ReportSummaryJson, "parse intelx", status, diff, scanWriters); err != nil {
+				log.Error("error writing report summary JSON", "err", err)
+			} else {
+				log.Info("Report summary written", "file", p)
+			}
+		}
+
 		tools.RemoveFolder(tempFolder)
 
 	},

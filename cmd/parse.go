@@ -197,6 +197,8 @@ func init() {
 	parserCmd.PersistentFlags().StringVar(&opts.Writer.ELasticURI, "write-elasticsearch-uri", "http://localhost:9200/intelparser", "The elastic search URI to use. (e.g., http://user:pass@host:9200/index)")
 	parserCmd.PersistentFlags().BoolVar(&opts.Writer.ELasticDebug, "write-elasticsearch-enable-debug", false, "Enable ElasticSearch writer debug logging")
 
+	parserCmd.PersistentFlags().StringVar(&opts.Writer.ReportSummaryJson, "report-summary-json", "", "Write the end-of-run statistics tables to a JSON file for downstream tooling")
+
 	parserCmd.PersistentFlags().BoolVar(&opts.DisableUrl, "disable-url", false, "Disable URL's indexes")
 	parserCmd.PersistentFlags().BoolVar(&opts.DisableEmail, "disable-email", false, "Disable E-mail's indexes")
 }
