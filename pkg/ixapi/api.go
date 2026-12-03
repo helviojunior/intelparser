@@ -156,6 +156,13 @@ func (api *IntelligenceXAPI) SetAPIKey(URL string, Key string) {
     api.Key, _ = uuid.FromString(Key)
 }
 
+// AuthenticateInfo retrieves the account information for the configured API key,
+// including the remaining credits (licenses) available for each API path.
+func (api *IntelligenceXAPI) AuthenticateInfo(ctx context.Context) (info AuthenticateInfo, err error) {
+    err = api.httpRequestGet(ctx, "authenticate/info", &info)
+    return info, err
+}
+
 // SearchStart starts a search
 func (api *IntelligenceXAPI) SearchStart(ctx context.Context, Term string) (searchID uuid.UUID, selectorInvalid bool, err error) {
     request := IntelligentSearchRequest{Term: Term, Sort: SortDateDesc}

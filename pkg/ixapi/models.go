@@ -33,6 +33,24 @@ type IntelligentSearchRequest struct {
     TerminateID []uuid.UUID   `json:"terminate"`  // Optional: Previous search IDs to terminate (normal search or Phonebook). This is if the user makes a new search from the same tab. Same as first calling /intelligent/search/terminate.
 }
 
+// AuthenticateInfoPath holds the credit/rate-limit information of a single API
+// path as returned by the /authenticate/info endpoint.
+type AuthenticateInfoPath struct {
+    Path        string `json:"Path"`        // The API path, e.g. "/intelligent/search"
+    Credit      int    `json:"Credit"`      // Remaining credits for the current period
+    CreditMax   int    `json:"CreditMax"`   // Maximum credits for the period
+    CreditReset int    `json:"CreditReset"` // Seconds/period until the credits reset
+}
+
+// AuthenticateInfo is the response of the /authenticate/info endpoint. It exposes
+// the available credits (licenses) per API path together with the buckets the key
+// is allowed to search.
+type AuthenticateInfo struct {
+    Added   string                          `json:"added"`   // When the info was generated
+    Paths   map[string]AuthenticateInfoPath `json:"paths"`   // Per-path credit information
+    Buckets []string                        `json:"buckets"` // Allowed bucket identifiers
+}
+
 // IntelligentSearchResponse is the result to the initial search request
 type IntelligentSearchResponse struct {
     ID                  uuid.UUID `json:"id"`                  // id of the search job. This is used to get the results.

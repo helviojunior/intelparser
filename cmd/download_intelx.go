@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/helviojunior/intelparser/internal/ascii"
 	"github.com/helviojunior/intelparser/internal/tools"
 	"github.com/helviojunior/intelparser/pkg/downloaders"
+	"github.com/helviojunior/intelparser/pkg/ixapi"
 	"github.com/helviojunior/intelparser/pkg/log"
 	"github.com/helviojunior/intelparser/pkg/readers"
 	"github.com/spf13/cobra"
@@ -83,6 +85,14 @@ or by setting the IXAPIKEY environment variable.
 			Downloaded: 0,
 			Duplicated: 0,
 			TotalBytes: 0,
+		}
+
+		// Before anything else, check the available API licenses (credits).
+		// If the daily credits for the search or the export endpoints are
+		// already exhausted, there is no point in starting the download.
+		if err := checkIntelXLicenses(); err != nil {
+			log.Error("Error downloading files", "err", err)
+			os.Exit(5)
 		}
 
 		// Check if search term is a file path
@@ -187,6 +197,37 @@ or by setting the IXAPIKEY environment variable.
 		}
 
 	},
+}
+
+// checkIntelXLicenses queries the IntelX /authenticate/info endpoint and makes
+// sure the API key still has credits available for the intelligent search and
+// export endpoints. It returns a "Daily limits exceeded" error when either of
+// them is exhausted.
+func checkIntelXLicenses() error {
+	api := ixapi.IntelligenceXAPI{
+		ProxyURL: downloadProxy,
+	}
+	api.Init("", ixApiKey)
+
+	info, err := api.AuthenticateInfo(context.Background())
+	if err != nil {
+		return err
+	}
+
+	for _, path := range []string{"/intelligent/search", "/intelligent/search/export"} {
+		p, ok := info.Paths[path]
+		if !ok {
+			continue
+		}
+
+		// Only treat it as exhausted when the path actually has a quota
+		// (CreditMax > 0) but no remaining credits.
+		if p.CreditMax > 0 && p.Credit <= 0 {
+			return errors.New("Daily limits exceeded")
+		}
+	}
+
+	return nil
 }
 
 func init() {
